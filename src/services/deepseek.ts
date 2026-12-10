@@ -1,4 +1,5 @@
 import { TargetLanguage } from '../types.ts';
+import { getStoredApiKey } from './settings.ts';
 
 export interface DeepSeekRequestOptions {
   prompt: string;
@@ -8,15 +9,20 @@ export interface DeepSeekRequestOptions {
 
 /**
  * Gọi DeepSeek thông qua backend proxy (/api/deepseek).
- * API Key, endpoint, model, temperature đều nằm ở server (.env) —
- * trình duyệt KHÔNG bao giờ nhìn thấy key.
+ * API Key: ưu tiên key người dùng nhập ở Cài đặt (gửi qua header x-deepseek-key),
+ * nếu không có thì server dùng DEEPSEEK_API_KEY trong .env.
+ * Endpoint, model, temperature vẫn nằm ở server.
  */
 export async function callDeepSeek(options: DeepSeekRequestOptions): Promise<string> {
   const { prompt, systemInstruction, maxTokens = 2500 } = options;
 
+  const userKey = getStoredApiKey();
   const res = await fetch('/api/deepseek', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(userKey ? { 'x-deepseek-key': userKey } : {}),
+    },
     body: JSON.stringify({ prompt, systemInstruction, maxTokens }),
   });
 

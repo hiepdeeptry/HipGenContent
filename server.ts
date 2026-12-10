@@ -148,19 +148,88 @@ app.get('/api/youtube-info', async (req, res) => {
   }
 });
 
-// DeepSeek API proxy — key/endpoint/model đọc hoàn toàn từ biến môi trường (.env / Render)
+// ---------------------------------------------------------------------------
+// DeepSeek — cấu hình & chọn API key
+// Ưu tiên key người dùng nhập trong giao diện (header x-deepseek-key),
+// nếu không có thì dùng DEEPSEEK_API_KEY trong .env / Render.
+// ---------------------------------------------------------------------------
+function resolveDeepSeekKey(req: express.Request): { key?: string; source: 'browser' | 'server' } {
+  const header = req.headers['x-deepseek-key'];
+  const fromBrowser = (Array.isArray(header) ? header[0] : header)?.trim();
+  if (fromBrowser) return { key: fromBrowser, source: 'browser' };
+  return { key: process.env.DEEPSEEK_API_KEY?.trim() || undefined, source: 'server' };
+}
+
+function getDeepSeekConfig() {
+  const apiUrl = process.env.DEEPSEEK_API_URL || 'https://api.deepseek.com';
+  const model = process.env.DEEPSEEK_MODEL || 'deepseek-chat';
+  const temperature = Number(process.env.DEEPSEEK_TEMPERATURE ?? 0.4);
+  let endpoint = apiUrl.trim().replace(/\/+$/, '');
+  if (!endpoint.endsWith('/chat/completions')) endpoint += '/chat/completions';
+  return { endpoint, model, temperature: Number.isFinite(temperature) ? temperature : 0.4 };
+}
+
+const NO_KEY_MESSAGE =
+  'Chưa có API Key. Hãy bấm nút Cài đặt ở góc dưới bên phải để nhập, hoặc cấu hình DEEPSEEK_API_KEY trên server.';
+
+async function readDeepSeekError(r: Response): Promise<string> {
+  const errText = await r.text();
+  let parsed: any;
+  try {
+    parsed = JSON.parse(errText);
+  } catch {
+    parsed = { error: errText };
+  }
+  const msg = parsed?.error?.message || (typeof parsed?.error === 'string' ? parsed.error : '');
+  if (r.status === 401) return 'API Key không hợp lệ hoặc đã bị thu hồi (401).';
+  if (r.status === 402) return 'Tài khoản DeepSeek hết số dư (402).';
+  if (r.status === 429) return 'Bị giới hạn tốc độ / hết quota (429). Thử lại sau.';
+  return msg || `DeepSeek API error (${r.status})`;
+}
+
+// Cho giao diện biết server đã có key trong .env chưa (KHÔNG trả về key)
+app.get('/api/deepseek/status', (_req, res) => {
+  res.json({ hasServerKey: !!process.env.DEEPSEEK_API_KEY?.trim() });
+});
+
+// Kiểm tra kết nối: gửi 1 request cực nhỏ tới DeepSeek
+app.post('/api/deepseek/test', async (req, res) => {
+  const { key, source } = resolveDeepSeekKey(req);
+  if (!key) return res.status(400).json({ ok: false, error: NO_KEY_MESSAGE });
+
+  const { endpoint, model } = getDeepSeekConfig();
+  try {
+    const r = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: 'user', content: 'ping' }],
+        max_tokens: 5,
+        stream: false,
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!r.ok) {
+      return res.status(r.status === 401 ? 401 : 400).json({ ok: false, error: await readDeepSeekError(r) });
+    }
+    return res.json({ ok: true, model, source });
+  } catch (error: any) {
+    const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+    return res.status(504).json({
+      ok: false,
+      error: timedOut ? 'Hết thời gian chờ (20s) khi kết nối tới DeepSeek.' : `Không kết nối được tới DeepSeek: ${error?.message || 'lỗi mạng'}`,
+    });
+  }
+});
+
+// DeepSeek API proxy — endpoint/model/temperature đọc từ biến môi trường
 app.post('/api/deepseek', async (req, res) => {
   try {
-    const key = process.env.DEEPSEEK_API_KEY;
-    if (!key) {
-      return res.status(500).json({
-        error: 'Server chưa cấu hình DEEPSEEK_API_KEY. Hãy thêm vào file .env (local) hoặc Environment (Render).',
-      });
-    }
+    const { key } = resolveDeepSeekKey(req);
+    if (!key) return res.status(400).json({ error: NO_KEY_MESSAGE });
 
-    const apiUrl = process.env.DEEPSEEK_API_URL || 'https://api.deepseek.com';
-    const model = process.env.DEEPSEEK_MODEL || 'deepseek-chat';
-    const temperature = Number(process.env.DEEPSEEK_TEMPERATURE ?? 0.4);
+    const { endpoint, model, temperature } = getDeepSeekConfig();
 
     const { prompt, systemInstruction } = req.body;
     // Giới hạn trần để tránh bị lạm dụng
@@ -176,37 +245,17 @@ app.post('/api/deepseek', async (req, res) => {
     }
     messages.push({ role: 'user', content: prompt });
 
-    let endpoint = apiUrl.trim().replace(/\/+$/, '');
-    if (!endpoint.endsWith('/chat/completions')) {
-      endpoint += '/chat/completions';
-    }
-
     const dsResponse = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${key}`,
       },
-      body: JSON.stringify({
-        model,
-        messages,
-        temperature: Number.isFinite(temperature) ? temperature : 0.4,
-        max_tokens: maxTokens,
-        stream: false,
-      }),
+      body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens, stream: false }),
     });
 
     if (!dsResponse.ok) {
-      const errText = await dsResponse.text();
-      let parsedErr: any;
-      try {
-        parsedErr = JSON.parse(errText);
-      } catch {
-        parsedErr = { error: errText };
-      }
-      return res.status(dsResponse.status).json({
-        error: parsedErr?.error?.message || parsedErr?.error || `DeepSeek API error (${dsResponse.status})`,
-      });
+      return res.status(dsResponse.status).json({ error: await readDeepSeekError(dsResponse) });
     }
 
     const data = await dsResponse.json();
