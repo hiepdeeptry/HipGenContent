@@ -10,6 +10,7 @@ import {
   Loader2,
   Check,
   TriangleAlert,
+  Settings,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -22,6 +23,7 @@ interface SidebarProps {
   onClearAll: () => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
+  onOpenSettings: () => void;
 }
 
 const StatusIcon: React.FC<{ status: string }> = ({ status }) => {
@@ -58,6 +60,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onClearAll,
   isCollapsed,
   onToggleCollapse,
+  onOpenSettings,
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
@@ -237,6 +240,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
             );
           })
         )}
+      </div>
+
+      {/* Footer: Cài đặt API (góc dưới bên trái) */}
+      <div className="p-3 border-t border-slate-800/80">
+        <button
+          onClick={onOpenSettings}
+          className={`w-full py-2.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/70 text-xs font-medium flex items-center gap-2.5 transition-colors cursor-pointer ${
+            isCollapsed ? 'justify-center px-0' : 'px-3'
+          }`}
+          title="Cài đặt API"
+          aria-label="Cài đặt API"
+        >
+          <Settings className="w-4 h-4 shrink-0" />
+          {!isCollapsed && <span>Cài đặt API</span>}
+        </button>
       </div>
     </aside>
   );

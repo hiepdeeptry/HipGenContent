@@ -27,7 +27,6 @@ import { Sidebar } from './components/Sidebar.tsx';
 import { ThumbnailModal } from './components/ThumbnailModal.tsx';
 import { SettingsModal } from './components/SettingsModal.tsx';
 import {
-  Settings,
   Sparkles,
   Link as LinkIcon,
   Copy,
@@ -501,6 +500,7 @@ export default function App() {
         onClearAll={handleClearAllSessions}
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+        onOpenSettings={() => setShowSettings(true)}
       />
 
       {/* Main Content Area */}
@@ -946,16 +946,6 @@ export default function App() {
           )}
         </div>
       </main>
-
-      {/* Nút Cài đặt API — góc dưới bên phải */}
-      <button
-        onClick={() => setShowSettings(true)}
-        title="Cài đặt API"
-        aria-label="Cài đặt API"
-        className="fixed bottom-6 right-6 z-40 w-12 h-12 rounded-full bg-white border border-slate-200 shadow-lg shadow-slate-900/10 text-slate-500 hover:text-blue-600 hover:border-blue-300 hover:rotate-45 flex items-center justify-center transition-all duration-300 cursor-pointer"
-      >
-        <Settings className="w-5 h-5" />
-      </button>
 
       <SettingsModal
         isOpen={showSettings}
